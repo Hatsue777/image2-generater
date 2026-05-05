@@ -1,0 +1,1280 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Image Studio</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = { darkMode:'class', theme:{ extend:{ colors:{ brand:{ 50:'#f0f4ff',100:'#dbe4ff',200:'#bac8ff',300:'#91a7ff',400:'#748ffc',500:'#5c7cfa',600:'#4c6ef5',700:'#4263eb',800:'#3b5bdb',900:'#364fc7' }}}} }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body{font-family:'Inter',sans-serif}
+        .glass{background:rgba(255,255,255,0.03);backdrop-filter:blur(20px);border:1px solid rgba(255,255,255,0.06)}
+        @keyframes float-in{from{opacity:0;transform:translateY(12px) scale(0.97)}to{opacity:1;transform:translateY(0) scale(1)}}
+        .float-in{animation:float-in .4s ease-out forwards}
+        .img-card:hover .img-overlay{opacity:1}
+        .img-card:hover img{transform:scale(1.03)}
+        textarea:focus,select:focus,input:focus{outline:none}
+        ::-webkit-scrollbar{width:5px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.08);border-radius:3px}
+        .toast{animation:float-in .3s ease-out}
+        .chain-node{transition:all .2s}.chain-node:hover{background:rgba(255,255,255,0.06)}
+        .chain-node.active{background:rgba(76,110,245,0.15);border-color:rgba(76,110,245,0.4)}
+        .drop-zone{border:2px dashed rgba(255,255,255,0.1);transition:all .2s}
+        .drop-zone.dragover{border-color:rgba(76,110,245,0.5);background:rgba(76,110,245,0.05)}
+        .drop-zone:hover{border-color:rgba(255,255,255,0.2)}
+        .ref-preview-close{position:absolute;top:4px;right:4px;width:20px;height:20px;border-radius:50%;background:rgba(0,0,0,0.7);display:flex;align-items:center;justify-content:center;cursor:pointer;opacity:0;transition:opacity .2s}
+        .ref-preview-close:hover{background:rgba(239,68,68,0.8)}
+        .ref-preview-wrap:hover .ref-preview-close{opacity:1}
+
+        /* Preview zoom */
+        #previewImg{transform-origin:center center;transition:transform .1s ease-out;will-change:transform}
+        #previewImg.zooming{transition:none}
+        /* Lightbox zoom */
+        #lightboxImg{transform-origin:center center;transition:transform .1s ease-out;will-change:transform}
+        #lightboxImg.lb-zooming{transition:none}
+        /* Compare slider handle */
+        .compare-handle{user-select:none;-webkit-user-select:none}
+    </style>
+</head>
+<body class="bg-gray-950 text-gray-100 min-h-screen">
+<div class="fixed inset-0 pointer-events-none">
+    <div class="absolute top-0 left-1/4 w-96 h-96 bg-brand-900/20 rounded-full blur-3xl"></div>
+    <div class="absolute bottom-0 right-1/4 w-96 h-96 bg-purple-900/10 rounded-full blur-3xl"></div>
+</div>
+
+<div class="relative z-10 min-h-screen flex flex-col">
+    <!-- Header -->
+    <header class="border-b border-white/5 px-6 py-3">
+        <div class="max-w-[1440px] mx-auto flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-brand-500 to-purple-600 flex items-center justify-center">
+                    <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                </div>
+                <div>
+                    <h1 class="text-base font-semibold text-white">AI Image Studio</h1>
+                    <p class="text-[10px] text-gray-500">GPT-Image-2 + Generation Chain</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-4">
+                <div id="statusBadge" class="flex items-center gap-2 text-xs text-gray-500">
+                    <span class="w-2 h-2 rounded-full bg-gray-600"></span>Checking...
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main -->
+    <main class="flex-1 max-w-[1440px] mx-auto w-full px-4 py-5">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 h-full">
+
+            <!-- Left: Chain Timeline -->
+            <div class="lg:col-span-3 order-2 lg:order-1">
+                <div class="glass rounded-2xl p-4 h-full max-h-[calc(100vh-100px)] flex flex-col">
+                    <div class="flex items-center justify-between mb-3">
+                        <h2 class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Generation Chain</h2>
+                        <button onclick="newChain()" class="text-[10px] text-brand-400 hover:text-brand-300 transition-colors px-2 py-1 rounded bg-white/5 hover:bg-white/10">+ New</button>
+                    </div>
+
+                    <div id="chainSelector" class="mb-3">
+                        <select id="chainSelect" onchange="loadChain(this.value)" class="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-gray-300 focus:border-brand-500/50 transition-colors">
+                            <option value="">No chain yet</option>
+                        </select>
+                    </div>
+
+                    <div id="chainTimeline" class="flex-1 overflow-y-auto space-y-1 relative">
+                        <div class="text-center text-gray-600 text-xs py-8">Generate an image to start a chain</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Center: Controls + Result -->
+            <div class="lg:col-span-4 order-1 lg:order-2 space-y-4">
+                <!-- Prompt -->
+                <div class="glass rounded-2xl p-4 space-y-2">
+                    <label class="text-xs font-medium text-gray-400">Prompt</label>
+                    <textarea id="promptInput" rows="3" class="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-sm text-gray-200 placeholder-gray-600 resize-none focus:border-brand-500/50 transition-colors" placeholder="Describe the image you want to generate..."></textarea>
+                    <div class="flex items-center justify-between">
+                        <span id="charCount" class="text-[10px] text-gray-600">0 / 32000</span>
+                        <div class="flex gap-2">
+                            <button onclick="fillExample()" class="text-[10px] text-brand-400 hover:text-brand-300">Example</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Reference Image Upload (always visible) -->
+                <div class="glass rounded-2xl p-4 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <label class="text-xs font-medium text-gray-400 flex items-center gap-1.5">
+                            <svg class="w-3.5 h-3.5 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                            Reference Image
+                            <span class="text-[9px] text-gray-600">(optional)</span>
+                        </label>
+                        <button id="clearRefBtn" onclick="clearReference()" class="hidden text-[10px] text-red-400 hover:text-red-300 transition-colors">Clear</button>
+                    </div>
+
+                    <!-- Drop zone (shown when no ref) -->
+                    <div id="refDropZone" class="drop-zone rounded-xl p-4 text-center cursor-pointer" onclick="document.getElementById('refFileInput').click()">
+                        <input type="file" id="refFileInput" accept="image/*" class="hidden" onchange="handleRefUpload(event)">
+                        <svg class="w-8 h-8 text-gray-700 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+                        <p class="text-gray-500 text-[11px]">Drop an image here or click to upload</p>
+                        <p class="text-gray-700 text-[9px] mt-1">or click "Use as Ref" on any generated image</p>
+                    </div>
+
+                    <!-- Ref preview (shown when ref set) -->
+                    <div id="refPreviewWrap" class="hidden">
+                        <div class="flex items-center gap-3">
+                            <div class="ref-preview-wrap relative">
+                                <img id="refThumb" class="w-20 h-20 rounded-xl object-cover border border-white/10" src="" alt="">
+                                <div class="ref-preview-close" onclick="clearReference()">
+                                    <svg class="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                                </div>
+                            </div>
+                            <div class="flex-1 text-[11px] text-gray-400 space-y-1">
+                                <div id="refFileName" class="font-medium text-gray-300 truncate"></div>
+                                <div id="refFileSize" class="text-gray-600"></div>
+                                <div class="text-gray-600">This image will guide the generation</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Params -->
+                <div class="grid grid-cols-3 gap-3">
+                    <!-- Size -->
+                    <div class="col-span-2 glass rounded-2xl p-3 space-y-2">
+                        <label class="text-[10px] font-medium text-gray-500">Size</label>
+                        <div class="flex gap-1.5 flex-wrap">
+                            <button onclick="selectSize('auto')" class="size-btn active text-[10px] px-2.5 py-1 rounded-lg border transition-all" data-size="auto">Auto</button>
+                            <button onclick="selectSize('1024x1024')" class="size-btn text-[10px] px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-gray-400 hover:border-white/20 transition-all" data-size="1024x1024">1:1</button>
+                            <button onclick="selectSize('1536x1024')" class="size-btn text-[10px] px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-gray-400 hover:border-white/20 transition-all" data-size="1536x1024">3:2</button>
+                            <button onclick="selectSize('1024x1536')" class="size-btn text-[10px] px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-gray-400 hover:border-white/20 transition-all" data-size="1024x1536">2:3</button>
+                            <button onclick="selectSize('2048x2048')" class="size-btn text-[10px] px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-gray-400 hover:border-white/20 transition-all" data-size="2048x2048">2K</button>
+                            <button onclick="selectSize('custom')" class="size-btn text-[10px] px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-gray-400 hover:border-white/20 transition-all" data-size="custom">Custom</button>
+                        </div>
+                        <!-- Custom size inputs -->
+                        <div id="customSizeRow" class="hidden flex items-center gap-2 mt-1">
+                            <input id="customW" type="number" min="256" max="4096" value="1024" class="w-20 bg-white/5 border border-white/10 rounded-lg px-2 py-1 text-xs text-gray-200 text-center focus:border-brand-500/50">
+                            <span class="text-gray-600 text-xs">x</span>
+                            <input id="customH" type="number" min="256" max="4096" value="1024" class="w-20 bg-white/5 border border-white/10 rounded-lg px-2 py-1 text-xs text-gray-200 text-center focus:border-brand-500/50">
+                            <span class="text-gray-600 text-[9px]">px</span>
+                        </div>
+                    </div>
+                    <!-- Quality -->
+                    <div class="glass rounded-2xl p-3 space-y-2">
+                        <label class="text-[10px] font-medium text-gray-500">Quality</label>
+                        <select id="qualitySelect" class="w-full bg-white/5 border border-white/10 rounded-lg px-2 py-1.5 text-xs text-gray-200 focus:border-brand-500/50 transition-colors">
+                            <option value="auto">Auto</option>
+                            <option value="high" selected>High</option>
+                            <option value="medium">Medium</option>
+                            <option value="low">Low</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Format + Count row -->
+                <div class="grid grid-cols-2 gap-3">
+                    <div class="glass rounded-2xl p-3 space-y-2">
+                        <label class="text-[10px] font-medium text-gray-500">Format</label>
+                        <select id="formatSelect" class="w-full bg-white/5 border border-white/10 rounded-lg px-2 py-1.5 text-xs text-gray-200 focus:border-brand-500/50 transition-colors">
+                            <option value="png">PNG</option>
+                            <option value="jpeg">JPEG</option>
+                            <option value="webp">WebP</option>
+                        </select>
+                    </div>
+                    <div class="glass rounded-2xl p-3 space-y-2">
+                        <label class="text-[10px] font-medium text-gray-500">Count: <span id="nDisplay">1</span></label>
+                        <input id="nSlider" type="range" min="1" max="4" value="1" class="w-full accent-brand-500" oninput="document.getElementById('nDisplay').textContent=this.value">
+                    </div>
+                </div>
+
+                <!-- Generate Button -->
+                <button id="generateBtn" onclick="generateImage()" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-brand-600 to-purple-600 hover:from-brand-500 hover:to-purple-500 text-white font-semibold text-sm transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-lg shadow-brand-900/30">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                    Generate
+                </button>
+
+                <!-- Result Area -->
+                <div class="glass rounded-2xl p-4 min-h-[300px] flex flex-col">
+                    <div class="flex items-center justify-between mb-3">
+                        <h2 class="text-xs font-medium text-gray-400">Result</h2>
+                        <span id="resultInfo" class="text-[10px] text-gray-600"></span>
+                    </div>
+                    <div id="emptyState" class="flex-1 flex flex-col items-center justify-center text-center">
+                        <div class="w-16 h-16 rounded-xl bg-white/5 flex items-center justify-center mb-3">
+                            <svg class="w-8 h-8 text-gray-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                        </div>
+                        <p class="text-gray-500 text-xs">Enter a prompt and click Generate</p>
+                    </div>
+                    <div id="loadingState" class="hidden flex-1 flex flex-col items-center justify-center text-center">
+                        <div class="relative w-12 h-12 mb-3">
+                            <div class="absolute inset-0 rounded-full border-2 border-brand-500/20"></div>
+                            <div class="absolute inset-0 rounded-full border-2 border-transparent border-t-brand-500 animate-spin"></div>
+                        </div>
+                        <p class="text-gray-400 text-xs">Generating...</p>
+                        <p id="loadingTimer" class="text-gray-600 text-[10px] mt-1">0s</p>
+                    </div>
+                    <div id="resultGrid" class="hidden flex-1 grid gap-3 auto-rows-min" style="grid-template-columns:repeat(auto-fill,minmax(180px,1fr));"></div>
+                </div>
+            </div>
+
+            <!-- Right: Preview + Compare + Actions -->
+            <div class="lg:col-span-5 order-3">
+                <div class="glass rounded-2xl p-4 h-full max-h-[calc(100vh-100px)] flex flex-col overflow-y-auto">
+                    <div class="flex items-center justify-between mb-3">
+                        <h2 class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Preview</h2>
+                        <div id="previewActions" class="hidden flex items-center gap-2">
+                            <button onclick="useAsReference()" class="text-[10px] px-2.5 py-1.5 rounded-lg bg-purple-500/20 text-purple-300 hover:bg-purple-500/30 transition-colors flex items-center gap-1">
+                                <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+                                Use as Ref
+                            </button>
+                            <button onclick="downloadCurrent()" class="text-[10px] px-2.5 py-1.5 rounded-lg bg-white/10 text-gray-300 hover:bg-white/15 transition-colors flex items-center gap-1">
+                                <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                                Save
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Preview Area with Zoom -->
+                    <div id="previewArea" class="flex-1 min-h-[300px] flex items-center justify-center rounded-xl bg-white/[0.02] border border-white/5 overflow-hidden relative">
+                        <div id="previewEmpty" class="text-center">
+                            <svg class="w-12 h-12 text-gray-800 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                            <p class="text-gray-700 text-[10px]">Click any image to preview</p>
+                            <p class="text-gray-800 text-[9px] mt-1">Scroll to zoom · Double-click to 2x · Drag to pan</p>
+                        </div>
+                        <img id="previewImg" class="hidden max-w-full max-h-full object-contain" src="" alt="Preview">
+                        <!-- Zoom Toolbar -->
+                        <div id="zoomToolbar" class="hidden absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-black/70 backdrop-blur-md border border-white/10 z-20">
+                            <button onclick="previewZoomOut()" class="w-6 h-6 flex items-center justify-center rounded-md text-gray-300 hover:text-white hover:bg-white/10 transition-colors text-sm font-medium" title="Zoom Out">−</button>
+                            <span id="zoomLevel" class="text-[10px] text-gray-300 w-12 text-center tabular-nums cursor-pointer" onclick="previewZoomReset()" title="Click to reset">100%</span>
+                            <button onclick="previewZoomIn()" class="w-6 h-6 flex items-center justify-center rounded-md text-gray-300 hover:text-white hover:bg-white/10 transition-colors text-sm font-medium" title="Zoom In">+</button>
+                            <div class="w-px h-4 bg-white/10 mx-1"></div>
+                            <button onclick="previewZoomFit()" class="px-2 h-6 flex items-center justify-center rounded-md text-[10px] text-gray-300 hover:text-white hover:bg-white/10 transition-colors" title="Fit to view">Fit</button>
+                            <button onclick="previewZoomActual()" class="px-2 h-6 flex items-center justify-center rounded-md text-[10px] text-gray-300 hover:text-white hover:bg-white/10 transition-colors" title="100% (1:1)">1:1</button>
+                        </div>
+                    </div>
+
+                    <!-- Before/After Comparison -->
+                    <div id="compareSection" class="hidden mt-3 rounded-xl bg-white/[0.03] border border-white/5 overflow-hidden flex flex-col">
+                        <div class="flex items-center justify-between px-3 py-1.5 border-b border-white/5 flex-shrink-0">
+                            <span class="text-[10px] text-gray-500 uppercase tracking-wider font-medium">Before / After</span>
+                            <button onclick="hideCompare()" class="text-[10px] text-gray-600 hover:text-gray-400 transition-colors">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                            </button>
+                        </div>
+                        <div id="compareContainer" class="relative bg-black/20 flex-1 min-h-[350px] overflow-hidden">
+                            <!-- Images wrapper for zoom transform -->
+                            <div id="compareImagesWrap" class="absolute inset-0" style="transform-origin:center center;will-change:transform;">
+                                <img id="compareAfterImg" class="absolute inset-0 w-full h-full object-contain" src="" alt="After" draggable="false">
+                                <img id="compareBeforeImg" class="absolute inset-0 w-full h-full object-contain" src="" alt="Before" draggable="false" style="clip-path:inset(0 50% 0 0);">
+                            </div>
+                            <!-- Divider line (outside zoom) -->
+                            <div id="compareDivider" class="absolute top-0 bottom-0 w-0.5 bg-white/70 z-10 pointer-events-none" style="left:50%;">
+                                <div class="compare-handle absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/20 hover:bg-brand-500/40 border-2 border-white/60 hover:border-brand-400 flex items-center justify-center backdrop-blur-sm cursor-ew-resize pointer-events-auto shadow-lg transition-colors">
+                                    <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M8 9l4-4 4 4m0 6l-4 4-4-4"/></svg>
+                                </div>
+                            </div>
+                            <!-- Labels -->
+                            <div class="absolute top-2 left-3 px-2 py-0.5 rounded-md bg-black/60 text-[9px] text-white/80 font-medium z-20 pointer-events-none">Before</div>
+                            <div class="absolute top-2 right-3 px-2 py-0.5 rounded-md bg-black/60 text-[9px] text-white/80 font-medium z-20 pointer-events-none">After</div>
+                            <!-- Compare Zoom Toolbar -->
+                            <div id="compareZoomBar" class="hidden absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-black/70 backdrop-blur-md border border-white/10 z-20">
+                                <button onclick="compareZoomOut()" class="w-6 h-6 flex items-center justify-center rounded-md text-gray-300 hover:text-white hover:bg-white/10 transition-colors text-sm font-medium" title="Zoom Out">−</button>
+                                <span id="compareZoomLevel" class="text-[10px] text-gray-300 w-12 text-center tabular-nums cursor-pointer" onclick="compareZoomReset()" title="Click to reset">100%</span>
+                                <button onclick="compareZoomIn()" class="w-6 h-6 flex items-center justify-center rounded-md text-gray-300 hover:text-white hover:bg-white/10 transition-colors text-sm font-medium" title="Zoom In">+</button>
+                                <div class="w-px h-4 bg-white/10 mx-1"></div>
+                                <button onclick="compareZoomFit()" class="px-2 h-6 flex items-center justify-center rounded-md text-[10px] text-gray-300 hover:text-white hover:bg-white/10 transition-colors" title="Fit to view">Fit</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="nodeInfo" class="hidden mt-3 p-3 rounded-xl bg-white/[0.03] border border-white/5 space-y-1.5">
+                        <div class="text-[11px] text-gray-300 leading-relaxed" id="nodeInfoPrompt"></div>
+                        <div class="flex flex-wrap gap-2 text-[10px]">
+                            <span id="nodeInfoSize" class="px-2 py-0.5 rounded bg-white/5 text-gray-500"></span>
+                            <span id="nodeInfoQuality" class="px-2 py-0.5 rounded bg-white/5 text-gray-500"></span>
+                            <span id="nodeInfoTime" class="px-2 py-0.5 rounded bg-white/5 text-gray-500"></span>
+                            <span id="nodeInfoRef" class="hidden px-2 py-0.5 rounded bg-purple-500/10 text-purple-400">with ref</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+</div>
+
+<!-- Lightbox with Zoom -->
+<div id="lightbox" class="fixed inset-0 z-50 bg-black/90 hidden items-center justify-center" onclick="closeLightbox(event)">
+    <button class="absolute top-4 right-4 text-white/70 hover:text-white z-30" onclick="closeLightbox()">
+        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+    </button>
+    <!-- Lightbox zoom toolbar -->
+    <div id="lbZoomBar" class="absolute bottom-5 left-1/2 -translate-x-1/2 flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-black/70 backdrop-blur-md border border-white/10 z-30">
+        <button onclick="lbZoomOut()" class="w-6 h-6 flex items-center justify-center rounded-md text-gray-300 hover:text-white hover:bg-white/10 transition-colors text-sm font-medium">−</button>
+        <span id="lbZoomLevel" class="text-[10px] text-gray-300 w-12 text-center tabular-nums cursor-pointer" onclick="lbZoomReset()">100%</span>
+        <button onclick="lbZoomIn()" class="w-6 h-6 flex items-center justify-center rounded-md text-gray-300 hover:text-white hover:bg-white/10 transition-colors text-sm font-medium">+</button>
+        <div class="w-px h-4 bg-white/10 mx-1"></div>
+        <button onclick="lbZoomFit()" class="px-2 h-6 flex items-center justify-center rounded-md text-[10px] text-gray-300 hover:text-white hover:bg-white/10 transition-colors">Fit</button>
+        <button onclick="lbZoomActual()" class="px-2 h-6 flex items-center justify-center rounded-md text-[10px] text-gray-300 hover:text-white hover:bg-white/10 transition-colors">1:1</button>
+    </div>
+    <img id="lightboxImg" class="max-w-[90vw] max-h-[85vh] object-contain rounded-lg" src="" alt="">
+</div>
+
+<!-- Toast -->
+<div id="toastContainer" class="fixed bottom-6 right-6 z-50 space-y-2"></div>
+
+<script>
+const API = window.location.origin;
+const EXAMPLES = [
+    'A cyberpunk city in the rain, neon signs close-up, cinematic',
+    'A serene Japanese garden with cherry blossoms, watercolor painting',
+    'A cute cat wearing a samurai helmet, digital art',
+    'An astronaut floating in space with Earth in background, oil painting',
+    'A cozy bookshelf cafe interior with warm lighting, anime style',
+];
+
+// State
+let currentChainId = null;
+let currentParentNodeId = null;
+let referenceImageUrl = null;     // URL path from server (e.g., /images/xxx.png)
+let referenceImageBase64 = null;  // base64 data for uploaded files
+let referenceImageName = null;
+let currentPreviewUrl = null;
+let chainData = null;
+let isGenerating = false;
+let timerInterval = null;
+let selectedSize = 'auto';
+
+// === Preview Zoom State ===
+let previewScale = 1;
+let previewTransX = 0;
+let previewTransY = 0;
+let isPreviewDragging = false;
+let previewDragStartX = 0;
+let previewDragStartY = 0;
+let previewDragStartTransX = 0;
+let previewDragStartTransY = 0;
+let previewClickStartX = 0;
+let previewClickStartY = 0;
+
+// === Lightbox Zoom State ===
+let lbScale = 1;
+let lbTransX = 0;
+let lbTransY = 0;
+let isLbDragging = false;
+let lbDragStartX = 0;
+let lbDragStartY = 0;
+let lbDragStartTransX = 0;
+let lbDragStartTransY = 0;
+
+// === Compare Slider State ===
+let comparePosition = 50;
+let isCompareDragging = false;
+
+// === Compare Zoom State ===
+let compareScale = 1;
+let compareTransX = 0;
+let compareTransY = 0;
+let isCompareZoomPan = false;
+let compareZoomDragStartX = 0;
+let compareZoomDragStartY = 0;
+let compareZoomDragStartTransX = 0;
+let compareZoomDragStartTransY = 0;
+
+// Init
+document.addEventListener('DOMContentLoaded', () => {
+    checkHealth();
+    loadChainsList();
+    const pi = document.getElementById('promptInput');
+    pi.addEventListener('input', () => {
+        document.getElementById('charCount').textContent = `${pi.value.length} / 32000`;
+    });
+    pi.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) generateImage();
+    });
+
+    // Drop zone events
+    const dz = document.getElementById('refDropZone');
+    dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('dragover'); });
+    dz.addEventListener('dragleave', () => { dz.classList.remove('dragover'); });
+    dz.addEventListener('drop', (e) => {
+        e.preventDefault(); dz.classList.remove('dragover');
+        const files = e.dataTransfer.files;
+        if (files.length > 0 && files[0].type.startsWith('image/')) {
+            processRefFile(files[0]);
+        }
+    });
+
+    // Init size buttons
+    updateSizeButtons();
+
+    // Init preview zoom events
+    initPreviewZoom();
+    initLightboxZoom();
+    initCompareSlider();
+    initCompareZoom();
+});
+
+// --- Health ---
+async function checkHealth() {
+    const b = document.getElementById('statusBadge');
+    try {
+        const r = await fetch(`${API}/api/health`);
+        const d = await r.json();
+        b.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span><span class="text-emerald-400 text-xs">${d.provider} / ${d.model}</span>`;
+    } catch {
+        b.innerHTML = `<span class="w-2 h-2 rounded-full bg-red-500"></span><span class="text-red-400 text-xs">Offline</span>`;
+    }
+}
+
+function fillExample() {
+    const ex = EXAMPLES[Math.floor(Math.random()*EXAMPLES.length)];
+    document.getElementById('promptInput').value = ex;
+    document.getElementById('charCount').textContent = `${ex.length} / 32000`;
+}
+
+// --- Size Selection ---
+function selectSize(size) {
+    selectedSize = size;
+    updateSizeButtons();
+    const customRow = document.getElementById('customSizeRow');
+    if (size === 'custom') {
+        customRow.classList.remove('hidden');
+    } else {
+        customRow.classList.add('hidden');
+    }
+}
+
+function updateSizeButtons() {
+    document.querySelectorAll('.size-btn').forEach(btn => {
+        if (btn.dataset.size === selectedSize) {
+            btn.classList.add('active');
+            btn.className = btn.className.replace(/bg-white\/5 border border-white\/10 text-gray-400 hover:border-white\/20/, '');
+            btn.style.background = 'rgba(76,110,245,0.2)';
+            btn.style.borderColor = 'rgba(76,110,245,0.5)';
+            btn.style.color = '#748ffc';
+        } else {
+            btn.classList.remove('active');
+            btn.style.background = '';
+            btn.style.borderColor = '';
+            btn.style.color = '';
+        }
+    });
+}
+
+function getSizeValue() {
+    if (selectedSize === 'custom') {
+        const w = parseInt(document.getElementById('customW').value) || 1024;
+        const h = parseInt(document.getElementById('customH').value) || 1024;
+        return `${w}x${h}`;
+    }
+    return selectedSize;
+}
+
+// --- Reference Image ---
+function handleRefUpload(event) {
+    const file = event.target.files[0];
+    if (file && file.type.startsWith('image/')) {
+        processRefFile(file);
+    }
+}
+
+function processRefFile(file) {
+    referenceImageName = file.name;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+        referenceImageBase64 = e.target.result; // data:image/xxx;base64,...
+        showRefPreview(e.target.result, file.name, file.size);
+    };
+    reader.readAsDataURL(file);
+}
+
+function showRefPreview(src, name, size) {
+    document.getElementById('refDropZone').classList.add('hidden');
+    document.getElementById('refPreviewWrap').classList.remove('hidden');
+    document.getElementById('refThumb').src = src;
+    document.getElementById('refFileName').textContent = name || 'Reference image';
+    document.getElementById('clearRefBtn').classList.remove('hidden');
+
+    if (size) {
+        const kb = (size / 1024).toFixed(1);
+        document.getElementById('refFileSize').textContent = kb > 1024 ? `${(kb/1024).toFixed(1)} MB` : `${kb} KB`;
+    } else {
+        document.getElementById('refFileSize').textContent = '';
+    }
+}
+
+function useAsReference() {
+    if (!currentPreviewUrl) return;
+    // This is from a generated image - use URL path
+    referenceImageUrl = currentPreviewUrl.replace(API, '');
+    referenceImageBase64 = null;
+    referenceImageName = 'Generated image';
+    showRefPreview(currentPreviewUrl, 'Generated image (from chain)', null);
+    showToast('Reference image set - next generation will use it', 'info');
+}
+
+function useAsReferenceFor(imgUrl) {
+    referenceImageUrl = imgUrl;
+    referenceImageBase64 = null;
+    referenceImageName = 'Generated image';
+    showRefPreview(`${API}${imgUrl}`, 'Generated image (from chain)', null);
+    showToast('Reference image set for next generation', 'info');
+}
+
+function clearReference() {
+    referenceImageUrl = null;
+    referenceImageBase64 = null;
+    referenceImageName = null;
+    document.getElementById('refDropZone').classList.remove('hidden');
+    document.getElementById('refPreviewWrap').classList.add('hidden');
+    document.getElementById('clearRefBtn').classList.add('hidden');
+    document.getElementById('refFileInput').value = '';
+    showToast('Reference image cleared', 'info');
+}
+
+// --- Chain Management ---
+async function loadChainsList() {
+    try {
+        const res = await fetch(`${API}/api/chains`);
+        const data = await res.json();
+        const sel = document.getElementById('chainSelect');
+        sel.innerHTML = '<option value="">-- Select Chain --</option>';
+        (data.chains||[]).forEach(c => {
+            sel.innerHTML += `<option value="${c.id}" ${c.id===data.active_chain?'selected':''}>${c.name} (${c.node_count})</option>`;
+        });
+        if (data.active_chain) {
+            currentChainId = data.active_chain;
+            await loadChain(currentChainId);
+        }
+    } catch(e) { console.error(e); }
+}
+
+async function loadChain(chainId) {
+    if (!chainId) { chainData = null; renderTimeline(); return; }
+    try {
+        const res = await fetch(`${API}/api/chains/${chainId}`);
+        chainData = await res.json();
+        currentChainId = chainId;
+        renderTimeline();
+    } catch(e) { console.error(e); }
+}
+
+function newChain() {
+    currentChainId = null;
+    currentParentNodeId = null;
+    chainData = null;
+    clearReference();
+    document.getElementById('chainSelect').value = '';
+    renderTimeline();
+    showToast('New chain will be created on next generation', 'info');
+}
+
+function renderTimeline() {
+    const el = document.getElementById('chainTimeline');
+    if (!chainData || !chainData.nodes || Object.keys(chainData.nodes).length === 0) {
+        el.innerHTML = '<div class="text-center text-gray-600 text-xs py-8">Generate an image to start</div>';
+        return;
+    }
+
+    const nodes = chainData.nodes;
+    const nodeIds = Object.keys(nodes).sort((a,b) => nodes[a].created_at - nodes[b].created_at);
+    const rootIds = nodeIds.filter(id => !nodes[id].parent_id);
+    const childrenMap = {};
+    nodeIds.forEach(id => {
+        const pid = nodes[id].parent_id;
+        if (pid) {
+            if (!childrenMap[pid]) childrenMap[pid] = [];
+            childrenMap[pid].push(id);
+        }
+    });
+
+    let html = '';
+    function renderNode(id, depth) {
+        const n = nodes[id];
+        const isActive = id === currentParentNodeId;
+        const hasChildren = (childrenMap[id]||[]).length > 0;
+        const imgSrc = n.image_url ? `${API}${n.image_url}` : '';
+        const indent = depth * 12;
+
+        html += `
+        <div class="chain-node relative rounded-xl border border-white/5 p-2 cursor-pointer ${isActive?'active':''} float-in"
+             style="margin-left:${indent}px; animation-delay:${nodeIds.indexOf(id)*0.04}s"
+             onclick="selectNode('${id}')">
+            <div class="flex items-center gap-2">
+                ${imgSrc ? `<img src="${imgSrc}" class="w-10 h-10 rounded-lg object-cover flex-shrink-0 border border-white/10" alt="">` : '<div class="w-10 h-10 rounded-lg bg-white/5 flex-shrink-0"></div>'}
+                <div class="flex-1 min-w-0">
+                    <div class="text-[10px] text-gray-300 truncate">${n.prompt || 'No prompt'}</div>
+                    <div class="flex items-center gap-2 mt-0.5">
+                        <span class="text-[9px] text-gray-600">${n.size}</span>
+                        ${n.is_reference ? '<span class="text-[9px] text-purple-400 font-medium">ref</span>' : ''}
+                        ${hasChildren ? `<span class="text-[9px] text-gray-600">${childrenMap[id].length}x</span>` : ''}
+                    </div>
+                </div>
+            </div>
+        </div>`;
+
+        (childrenMap[id]||[]).forEach(cid => renderNode(cid, depth + 1));
+    }
+
+    rootIds.forEach(rid => renderNode(rid, 0));
+    el.innerHTML = html;
+}
+
+function selectNode(nodeId) {
+    if (!chainData || !chainData.nodes[nodeId]) return;
+    const node = chainData.nodes[nodeId];
+
+    currentParentNodeId = nodeId;
+
+    if (node.image_url) {
+        showPreview(`${API}${node.image_url}`);
+    }
+
+    const ni = document.getElementById('nodeInfo');
+    ni.classList.remove('hidden');
+    document.getElementById('nodeInfoPrompt').textContent = node.prompt || 'No prompt';
+    document.getElementById('nodeInfoSize').textContent = node.size;
+    document.getElementById('nodeInfoQuality').textContent = node.quality;
+    const d = new Date(node.created_at * 1000);
+    document.getElementById('nodeInfoTime').textContent = d.toLocaleTimeString();
+
+    const refBadge = document.getElementById('nodeInfoRef');
+    if (node.is_reference) {
+        refBadge.classList.remove('hidden');
+    } else {
+        refBadge.classList.add('hidden');
+    }
+
+    renderTimeline();
+
+    if (node.prompt) {
+        document.getElementById('promptInput').value = node.prompt;
+        document.getElementById('charCount').textContent = `${node.prompt.length} / 32000`;
+    }
+
+    // Update comparison: if this node has a parent with an image, show compare
+    updateCompareForNode(nodeId);
+}
+
+// --- Preview ---
+function showPreview(url) {
+    currentPreviewUrl = url;
+    document.getElementById('previewEmpty').classList.add('hidden');
+    const img = document.getElementById('previewImg');
+    img.src = url;
+    img.classList.remove('hidden');
+    document.getElementById('previewActions').classList.remove('hidden');
+    document.getElementById('previewActions').style.display = 'flex';
+    document.getElementById('zoomToolbar').classList.remove('hidden');
+    // Reset zoom when switching images
+    previewScale = 1;
+    previewTransX = 0;
+    previewTransY = 0;
+    updatePreviewTransform();
+}
+
+function downloadCurrent() {
+    if (!currentPreviewUrl) return;
+    const a = document.createElement('a');
+    a.href = currentPreviewUrl;
+    a.download = `image_${Date.now()}.png`;
+    a.click();
+}
+
+// === Preview Zoom Functions ===
+function initPreviewZoom() {
+    const area = document.getElementById('previewArea');
+    const img = document.getElementById('previewImg');
+
+    // Wheel zoom
+    area.addEventListener('wheel', (e) => {
+        if (!currentPreviewUrl) return;
+        e.preventDefault();
+        const delta = e.deltaY > 0 ? -0.15 : 0.15;
+        const newScale = Math.max(0.25, Math.min(10, previewScale + delta * previewScale));
+        if (newScale <= 1) {
+            previewScale = 1;
+            previewTransX = 0;
+            previewTransY = 0;
+        } else {
+            previewScale = newScale;
+        }
+        img.classList.add('zooming');
+        updatePreviewTransform();
+        setTimeout(() => img.classList.remove('zooming'), 50);
+    }, { passive: false });
+
+    // Double-click toggle 1x/2x
+    img.addEventListener('dblclick', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (previewScale === 1) {
+            previewScale = 2;
+        } else {
+            previewScale = 1;
+            previewTransX = 0;
+            previewTransY = 0;
+        }
+        updatePreviewTransform();
+    });
+
+    // Drag to pan
+    img.addEventListener('mousedown', (e) => {
+        if (previewScale <= 1) {
+            // Track click start for lightbox open
+            previewClickStartX = e.clientX;
+            previewClickStartY = e.clientY;
+            return;
+        }
+        isPreviewDragging = true;
+        previewDragStartX = e.clientX;
+        previewDragStartY = e.clientY;
+        previewDragStartTransX = previewTransX;
+        previewDragStartTransY = previewTransY;
+        e.preventDefault();
+    });
+
+    document.addEventListener('mousemove', (e) => {
+        if (!isPreviewDragging) return;
+        previewTransX = previewDragStartTransX + (e.clientX - previewDragStartX);
+        previewTransY = previewDragStartTransY + (e.clientY - previewDragStartY);
+        updatePreviewTransform();
+    });
+
+    document.addEventListener('mouseup', (e) => {
+        if (isPreviewDragging) {
+            isPreviewDragging = false;
+            updatePreviewTransform();
+            return;
+        }
+        // If not dragging and scale=1, check if it was a simple click → open lightbox
+        if (previewScale <= 1 && currentPreviewUrl) {
+            const dx = Math.abs(e.clientX - previewClickStartX);
+            const dy = Math.abs(e.clientY - previewClickStartY);
+            if (dx < 5 && dy < 5) {
+                openLightbox(currentPreviewUrl);
+            }
+        }
+    });
+}
+
+function updatePreviewTransform() {
+    const img = document.getElementById('previewImg');
+    if (previewScale === 1) {
+        img.style.transform = '';
+        img.style.cursor = currentPreviewUrl ? 'pointer' : 'default';
+    } else {
+        img.style.transform = `translate(${previewTransX}px, ${previewTransY}px) scale(${previewScale})`;
+        img.style.cursor = isPreviewDragging ? 'grabbing' : 'grab';
+    }
+    document.getElementById('zoomLevel').textContent = Math.round(previewScale * 100) + '%';
+}
+
+function previewZoomIn() {
+    previewScale = Math.min(10, previewScale * 1.25);
+    updatePreviewTransform();
+}
+function previewZoomOut() {
+    previewScale = Math.max(0.25, previewScale / 1.25);
+    if (previewScale <= 1) { previewScale = 1; previewTransX = 0; previewTransY = 0; }
+    updatePreviewTransform();
+}
+function previewZoomReset() {
+    previewScale = 1; previewTransX = 0; previewTransY = 0;
+    updatePreviewTransform();
+}
+function previewZoomFit() {
+    previewScale = 1; previewTransX = 0; previewTransY = 0;
+    updatePreviewTransform();
+}
+function previewZoomActual() {
+    previewScale = 1; previewTransX = 0; previewTransY = 0;
+    // Calculate scale to show image at actual pixel size
+    const img = document.getElementById('previewImg');
+    const area = document.getElementById('previewArea');
+    if (img.naturalWidth && area.clientWidth) {
+        const fitScale = Math.min(area.clientWidth / img.naturalWidth, area.clientHeight / img.naturalHeight);
+        if (fitScale < 1) {
+            // Image is larger than container, 1:1 means zoom in
+            previewScale = 1 / fitScale;
+        } else {
+            previewScale = 1;
+        }
+    }
+    updatePreviewTransform();
+}
+
+// === Lightbox Zoom Functions ===
+function initLightboxZoom() {
+    const lb = document.getElementById('lightbox');
+    const img = document.getElementById('lightboxImg');
+
+    // Wheel zoom
+    lb.addEventListener('wheel', (e) => {
+        if (e.target.closest('#lbZoomBar')) return;
+        e.preventDefault();
+        const delta = e.deltaY > 0 ? -0.15 : 0.15;
+        const newScale = Math.max(0.25, Math.min(10, lbScale + delta * lbScale));
+        if (newScale <= 1) {
+            lbScale = 1; lbTransX = 0; lbTransY = 0;
+        } else {
+            lbScale = newScale;
+        }
+        img.classList.add('lb-zooming');
+        updateLightboxTransform();
+        setTimeout(() => img.classList.remove('lb-zooming'), 50);
+    }, { passive: false });
+
+    // Double-click toggle
+    img.addEventListener('dblclick', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (lbScale === 1) {
+            lbScale = 2;
+        } else {
+            lbScale = 1; lbTransX = 0; lbTransY = 0;
+        }
+        updateLightboxTransform();
+    });
+
+    // Drag to pan
+    img.addEventListener('mousedown', (e) => {
+        if (lbScale <= 1) return;
+        isLbDragging = true;
+        lbDragStartX = e.clientX;
+        lbDragStartY = e.clientY;
+        lbDragStartTransX = lbTransX;
+        lbDragStartTransY = lbTransY;
+        e.preventDefault();
+    });
+
+    document.addEventListener('mousemove', (e) => {
+        if (!isLbDragging) return;
+        lbTransX = lbDragStartTransX + (e.clientX - lbDragStartX);
+        lbTransY = lbDragStartTransY + (e.clientY - lbDragStartY);
+        updateLightboxTransform();
+    });
+
+    document.addEventListener('mouseup', () => {
+        if (isLbDragging) {
+            isLbDragging = false;
+            updateLightboxTransform();
+        }
+    });
+}
+
+function updateLightboxTransform() {
+    const img = document.getElementById('lightboxImg');
+    if (lbScale === 1) {
+        img.style.transform = '';
+        img.style.maxWidth = '90vw';
+        img.style.maxHeight = '85vh';
+        img.style.cursor = 'default';
+    } else {
+        img.style.transform = `translate(${lbTransX}px, ${lbTransY}px) scale(${lbScale})`;
+        img.style.maxWidth = 'none';
+        img.style.maxHeight = 'none';
+        img.style.cursor = isLbDragging ? 'grabbing' : 'grab';
+    }
+    document.getElementById('lbZoomLevel').textContent = Math.round(lbScale * 100) + '%';
+}
+
+function lbZoomIn() {
+    lbScale = Math.min(10, lbScale * 1.25);
+    updateLightboxTransform();
+}
+function lbZoomOut() {
+    lbScale = Math.max(0.25, lbScale / 1.25);
+    if (lbScale <= 1) { lbScale = 1; lbTransX = 0; lbTransY = 0; }
+    updateLightboxTransform();
+}
+function lbZoomReset() {
+    lbScale = 1; lbTransX = 0; lbTransY = 0;
+    updateLightboxTransform();
+}
+function lbZoomFit() {
+    lbScale = 1; lbTransX = 0; lbTransY = 0;
+    updateLightboxTransform();
+}
+function lbZoomActual() {
+    const img = document.getElementById('lightboxImg');
+    const lb = document.getElementById('lightbox');
+    if (img.naturalWidth && lb.clientWidth) {
+        const fitScale = Math.min((lb.clientWidth * 0.9) / img.naturalWidth, (lb.clientHeight * 0.85) / img.naturalHeight);
+        if (fitScale < 1) {
+            lbScale = 1 / fitScale;
+        } else {
+            lbScale = 1;
+        }
+        lbTransX = 0; lbTransY = 0;
+    }
+    updateLightboxTransform();
+}
+
+// === Compare Slider & Zoom Functions ===
+function initCompareSlider() {
+    const container = document.getElementById('compareContainer');
+    const handle = container.querySelector('.compare-handle');
+
+    function onCompareStart(e) {
+        isCompareDragging = true;
+        e.preventDefault();
+    }
+
+    function onCompareMove(e) {
+        if (!isCompareDragging) return;
+        const rect = container.getBoundingClientRect();
+        let clientX = e.clientX;
+        if (e.touches) clientX = e.touches[0].clientX;
+        let x = ((clientX - rect.left) / rect.width) * 100;
+        x = Math.max(2, Math.min(98, x));
+        comparePosition = x;
+        updateComparePosition();
+    }
+
+    function onCompareEnd() {
+        isCompareDragging = false;
+    }
+
+    // Mouse events
+    handle.addEventListener('mousedown', onCompareStart);
+    container.addEventListener('mousedown', (e) => {
+        if (e.target === handle || handle.contains(e.target)) return;
+        // If zoomed in, start pan instead of slider
+        if (compareScale > 1) {
+            isCompareZoomPan = true;
+            compareZoomDragStartX = e.clientX;
+            compareZoomDragStartY = e.clientY;
+            compareZoomDragStartTransX = compareTransX;
+            compareZoomDragStartTransY = compareTransY;
+            e.preventDefault();
+            return;
+        }
+        // Click anywhere on container to move slider there
+        const rect = container.getBoundingClientRect();
+        let x = ((e.clientX - rect.left) / rect.width) * 100;
+        x = Math.max(2, Math.min(98, x));
+        comparePosition = x;
+        updateComparePosition();
+        isCompareDragging = true;
+    });
+    document.addEventListener('mousemove', (e) => {
+        if (isCompareDragging) {
+            onCompareMove(e);
+            return;
+        }
+        if (isCompareZoomPan) {
+            compareTransX = compareZoomDragStartTransX + (e.clientX - compareZoomDragStartX);
+            compareTransY = compareZoomDragStartTransY + (e.clientY - compareZoomDragStartY);
+            updateCompareZoomTransform();
+        }
+    });
+    document.addEventListener('mouseup', () => {
+        onCompareEnd();
+        isCompareZoomPan = false;
+    });
+
+    // Touch events
+    handle.addEventListener('touchstart', onCompareStart, { passive: false });
+    document.addEventListener('touchmove', onCompareMove, { passive: false });
+    document.addEventListener('touchend', onCompareEnd);
+}
+
+function initCompareZoom() {
+    const container = document.getElementById('compareContainer');
+    const wrap = document.getElementById('compareImagesWrap');
+
+    // Wheel zoom
+    container.addEventListener('wheel', (e) => {
+        if (!document.getElementById('compareSection').classList.contains('hidden')) {
+            e.preventDefault();
+            const delta = e.deltaY > 0 ? -0.15 : 0.15;
+            const newScale = Math.max(0.25, Math.min(10, compareScale + delta * compareScale));
+            if (newScale <= 1) {
+                compareScale = 1;
+                compareTransX = 0;
+                compareTransY = 0;
+            } else {
+                compareScale = newScale;
+            }
+            updateCompareZoomTransform();
+        }
+    }, { passive: false });
+
+    // Double-click toggle 1x/2x
+    wrap.addEventListener('dblclick', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (compareScale === 1) {
+            compareScale = 2;
+        } else {
+            compareScale = 1;
+            compareTransX = 0;
+            compareTransY = 0;
+        }
+        updateCompareZoomTransform();
+    });
+}
+
+function updateCompareZoomTransform() {
+    const wrap = document.getElementById('compareImagesWrap');
+    if (compareScale === 1) {
+        wrap.style.transform = '';
+        wrap.style.cursor = 'default';
+    } else {
+        wrap.style.transform = `translate(${compareTransX}px, ${compareTransY}px) scale(${compareScale})`;
+        wrap.style.cursor = isCompareZoomPan ? 'grabbing' : 'grab';
+    }
+    document.getElementById('compareZoomLevel').textContent = Math.round(compareScale * 100) + '%';
+}
+
+function compareZoomIn() {
+    compareScale = Math.min(10, compareScale * 1.25);
+    updateCompareZoomTransform();
+}
+function compareZoomOut() {
+    compareScale = Math.max(0.25, compareScale / 1.25);
+    if (compareScale <= 1) { compareScale = 1; compareTransX = 0; compareTransY = 0; }
+    updateCompareZoomTransform();
+}
+function compareZoomReset() {
+    compareScale = 1; compareTransX = 0; compareTransY = 0;
+    updateCompareZoomTransform();
+}
+function compareZoomFit() {
+    compareScale = 1; compareTransX = 0; compareTransY = 0;
+    updateCompareZoomTransform();
+}
+
+function updateComparePosition() {
+    const rightClip = 100 - comparePosition;
+    document.getElementById('compareBeforeImg').style.clipPath = `inset(0 ${rightClip}% 0 0)`;
+    document.getElementById('compareDivider').style.left = comparePosition + '%';
+}
+
+function showCompare(beforeUrl, afterUrl) {
+    document.getElementById('compareSection').classList.remove('hidden');
+    document.getElementById('compareBeforeImg').src = beforeUrl;
+    document.getElementById('compareAfterImg').src = afterUrl;
+    comparePosition = 50;
+    updateComparePosition();
+    // Reset zoom
+    compareScale = 1;
+    compareTransX = 0;
+    compareTransY = 0;
+    updateCompareZoomTransform();
+    document.getElementById('compareZoomBar').classList.remove('hidden');
+}
+
+function hideCompare() {
+    document.getElementById('compareSection').classList.add('hidden');
+}
+
+function updateCompareForNode(nodeId) {
+    if (!chainData || !chainData.nodes || !chainData.nodes[nodeId]) {
+        hideCompare();
+        return;
+    }
+    const node = chainData.nodes[nodeId];
+    if (node.parent_id && chainData.nodes[node.parent_id] && chainData.nodes[node.parent_id].image_url) {
+        const beforeUrl = `${API}${chainData.nodes[node.parent_id].image_url}`;
+        const afterUrl = `${API}${node.image_url}`;
+        if (beforeUrl && afterUrl) {
+            showCompare(beforeUrl, afterUrl);
+        } else {
+            hideCompare();
+        }
+    } else {
+        hideCompare();
+    }
+}
+
+// --- Generate ---
+async function generateImage() {
+    const prompt = document.getElementById('promptInput').value.trim();
+    if (!prompt) { showToast('Please enter a prompt','error'); return; }
+    if (isGenerating) return;
+
+    isGenerating = true;
+    const btn = document.getElementById('generateBtn');
+    btn.disabled = true;
+    btn.innerHTML = `<svg class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg>Generating...`;
+
+    document.getElementById('emptyState').classList.add('hidden');
+    document.getElementById('resultGrid').classList.add('hidden');
+    document.getElementById('loadingState').classList.remove('hidden');
+
+    const startTime = Date.now();
+    const te = document.getElementById('loadingTimer');
+    timerInterval = setInterval(() => { te.textContent = `${((Date.now()-startTime)/1000).toFixed(1)}s`; }, 100);
+
+    try {
+        const size = getSizeValue();
+        const body = {
+            prompt,
+            size,
+            quality: document.getElementById('qualitySelect').value,
+            output_format: document.getElementById('formatSelect').value,
+            n: parseInt(document.getElementById('nSlider').value),
+            moderation: 'low',
+            chain_id: currentChainId || undefined,
+            parent_node_id: currentParentNodeId || undefined,
+        };
+
+        // Reference image handling
+        if (referenceImageBase64) {
+            // Uploaded file - send as base64
+            body.reference_image_base64 = referenceImageBase64;
+            body.reference_image_name = referenceImageName;
+        } else if (referenceImageUrl) {
+            // From generated image - send URL path
+            body.reference_image = referenceImageUrl;
+        }
+
+        const res = await fetch(`${API}/api/generate`, {
+            method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail||'Generation failed');
+
+        if (data.success && data.images.length > 0) {
+            if (data.chain_id) currentChainId = data.chain_id;
+            if (data.node_id) currentParentNodeId = data.node_id;
+
+            renderResult(data.images);
+            showPreview(`${API}${data.images[0].url}`);
+            await loadChainsList();
+            await loadChain(currentChainId);
+
+            // After loading chain, update comparison for the new node
+            if (data.node_id) {
+                updateCompareForNode(data.node_id);
+            }
+
+            const elapsed = ((Date.now()-startTime)/1000).toFixed(1);
+            const hasRef = !!(referenceImageUrl || referenceImageBase64);
+            document.getElementById('resultInfo').textContent = `${elapsed}s | ${size}${hasRef?' | +ref':''}`;
+            showToast(`Generated in ${elapsed}s${hasRef?' (with reference)':''}`, 'success');
+        } else throw new Error('No images returned');
+    } catch(err) {
+        showToast(err.message,'error');
+        document.getElementById('loadingState').classList.add('hidden');
+        document.getElementById('emptyState').classList.remove('hidden');
+    } finally {
+        clearInterval(timerInterval);
+        isGenerating = false;
+        btn.disabled = false;
+        btn.innerHTML = `<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>Generate`;
+    }
+}
+
+function renderResult(images) {
+    const grid = document.getElementById('resultGrid');
+    document.getElementById('loadingState').classList.add('hidden');
+    grid.classList.remove('hidden');
+    grid.classList.add('float-in');
+    grid.innerHTML = '';
+
+    images.forEach((img,i) => {
+        const src = img.url ? `${API}${img.url}` : '';
+        const card = document.createElement('div');
+        card.className = 'img-card relative rounded-xl overflow-hidden bg-white/5 border border-white/10 group cursor-pointer float-in';
+        card.style.animationDelay = `${i*0.1}s`;
+        card.onclick = () => {
+            showPreview(src);
+            if (chainData) {
+                const nid = findNodeByImageUrl(img.url);
+                if (nid) {
+                    currentParentNodeId = nid;
+                    updateCompareForNode(nid);
+                }
+            }
+        };
+
+        card.innerHTML = `
+            <div class="relative aspect-square">
+                <img src="${src}" alt="" class="w-full h-full object-cover transition-transform duration-500">
+                <div class="img-overlay absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-0 transition-opacity duration-300 flex items-end p-3">
+                    <div class="flex gap-1.5">
+                        <button onclick="event.stopPropagation(); useAsReferenceFor('${img.url}')" class="px-2 py-1 bg-purple-500/30 hover:bg-purple-500/40 rounded-lg text-[10px] text-purple-200 transition-colors">Use as Ref</button>
+                        <button onclick="event.stopPropagation(); downloadImage('${src}','img_${Date.now()}_${i}')" class="px-2 py-1 bg-white/20 hover:bg-white/30 rounded-lg text-[10px] text-white transition-colors">Save</button>
+                        <button onclick="event.stopPropagation(); openLightbox('${src}')" class="px-2 py-1 bg-white/20 hover:bg-white/30 rounded-lg text-[10px] text-white transition-colors">View</button>
+                    </div>
+                </div>
+            </div>`;
+        grid.appendChild(card);
+    });
+}
+
+function findNodeByImageUrl(imgUrl) {
+    if (!chainData || !chainData.nodes) return null;
+    for (const [nid, node] of Object.entries(chainData.nodes)) {
+        if (node.image_url === imgUrl) return nid;
+    }
+    return null;
+}
+
+async function downloadImage(url, name) {
+    try {
+        const r = await fetch(url);
+        const b = await r.blob();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(b);
+        a.download = `${name}.png`;
+        a.click();
+        URL.revokeObjectURL(a.href);
+    } catch { window.open(url,'_blank'); }
+}
+
+// --- Lightbox ---
+function openLightbox(src) {
+    const lb = document.getElementById('lightbox');
+    const img = document.getElementById('lightboxImg');
+    img.src = src;
+    lbScale = 1; lbTransX = 0; lbTransY = 0;
+    img.style.maxWidth = '90vw';
+    img.style.maxHeight = '85vh';
+    img.style.transform = '';
+    updateLightboxTransform();
+    lb.classList.remove('hidden');
+    lb.classList.add('flex');
+}
+function closeLightbox(e) {
+    if (e && e.target !== e.currentTarget && !e.target.closest('button')) return;
+    const lb = document.getElementById('lightbox');
+    lb.classList.add('hidden');
+    lb.classList.remove('flex');
+}
+document.addEventListener('keydown', (e) => {
+    if (e.key==='Escape') {
+        const lb = document.getElementById('lightbox');
+        if (!lb.classList.contains('hidden')) {
+            closeLightbox();
+        }
+    }
+});
+
+// --- Toast ---
+function showToast(msg, type='info') {
+    const c = document.getElementById('toastContainer');
+    const t = document.createElement('div');
+    const colors = {
+        success: 'border-emerald-500/30 bg-emerald-900/30 text-emerald-300',
+        error: 'border-red-500/30 bg-red-900/30 text-red-300',
+        info: 'border-brand-500/30 bg-brand-900/30 text-brand-300'
+    };
+    t.className = `toast px-4 py-2.5 rounded-xl border ${colors[type]} text-xs backdrop-blur-lg`;
+    t.textContent = msg;
+    c.appendChild(t);
+    setTimeout(() => {
+        t.style.opacity = '0';
+        t.style.transition = 'opacity 0.3s';
+        setTimeout(() => t.remove(), 300);
+    }, 3500);
+}
+</script>
+</body>
+</html>
